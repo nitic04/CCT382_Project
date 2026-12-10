@@ -21,6 +21,7 @@ public class DiveController : MonoBehaviour
     int combo;
     float readyAt, chainTimer, diveTimeout, fallSpeed;
     bool lunging, landPending;
+    public bool Busy => state != State.Idle;
 
     bool DivePressed =>
         (Keyboard.current != null && Keyboard.current.fKey.wasPressedThisFrame) ||

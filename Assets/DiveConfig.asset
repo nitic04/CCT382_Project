@@ -26,5 +26,5 @@ MonoBehaviour:
   cooldown: 3
   shakeStrength: 1
   pitchRange: {x: 0.9, y: 1.1}
-  volumeRange: {x: 0.8, y: 1}
+  volumeRange: {x: 0.4, y: 0.6}
   stabYaw: 50

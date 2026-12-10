@@ -8,7 +8,10 @@ EditorBuildSettings:
   - enabled: 0
     path: Assets/Scenes/Milestone1.unity
     guid: 99c9720ab356a0642a771bea13969a05
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Milestone2.unity
     guid: 1cbe84292498d48489243ed8be77e485
+  - enabled: 1
+    path: Assets/Scenes/Milestone3.unity
+    guid: 1eae8a573e8c121408bdbe12107cc806
   m_configObjects: {}

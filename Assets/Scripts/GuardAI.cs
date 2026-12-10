@@ -1,66 +1,71 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.AI;
-using System.Collections;
 
-/// <summary>
-/// LAB 10 - GOALS 1, 2 & 3
-///
-/// Read the plain-language comments above each section, then fill in the blanks 
-/// marked "TODO" - those are the only lines you need to write yourself.
-///
-/// This is Lab 9's ChasePlayer, refactored: the Chase() method below is
-/// word-for-word what you already wrote there. What's new is everything
-/// around it. You need a Patrol state, and a vision cone deciding which state is
-/// currently active.
-///
-/// What this script does when the game starts:
-///   1. Starts in the Patrol state, cycling between waypoints.
-///   2. Every frame, checks whether it can actually see the player -
-///      close enough, within its field of view, and with nothing
-///      blocking the line of sight (CanSeePlayer()).
-///   3. If it can see the player, switches to Chase. If it can't (or no
-///      longer can), switches back to Patrol.
-///
-/// Setup reminder: this goes on the same Chaser object from Lab 9,
-/// alongside its NavMeshAgent. Drag Player into the Player field, and a
-/// few empty GameObjects (placed around the scene) into the Waypoints
-/// array.
-/// </summary>
 [RequireComponent(typeof(NavMeshAgent))]
 public class GuardAI : MonoBehaviour
 {
-    public enum AIState { Patrol, Chase }
+    public enum AIState { Patrol, Alert, Investigate, Chase, Attack }
 
     [Header("References")]
-    [Tooltip("Drag the player character's Transform here.")]
     public Transform player;
-
-    [Tooltip("Drag a few empty GameObjects here, placed around the scene as patrol points.")]
     public Transform[] waypoints;
-
-    [Header("Vision Cone")]
-    [Tooltip("How far this AI can see.")]
-    public float visionRange = 10f;
-
-    [Tooltip("The full width of the vision cone, in degrees.")]
-    public float fieldOfView = 60f;
-
+    public Animator animator;
     public Renderer body;
-    public Material patrolMaterial, chaseMaterial;
+    public FloatVariableSO health;
+    public GameEventSO onHealthChanged;
 
-    private AIState state = AIState.Patrol;
+    [Header("Patrol")]
+    public int startIndex;
+    public bool reverse;
+    public float patrolSpeed = 2f;
+
+    [Header("Vision")]
+    public float visionRange = 15f;
+    public float fieldOfView = 100f;
+
+    [Header("Alert / Investigate / Chase")]
+    public float alertTime = 1f;
+    public float investigateTime = 4f;
+    public float chaseSpeed = 4.5f;
+    public float memoryTime = 3f;
+
+    [Header("Attack")]
+    public float attackRange = 1.8f;
+    public float attackDamage = 25f;
+    public float attackCooldown = 1.2f;
+
+    static readonly Color[] colours =
+    {
+        new Color(0.2f, 0.4f, 1f), Color.yellow, new Color(1f, 0.6f, 0f), Color.red, new Color(0.5f, 0f, 0f)
+    };
+
+    private AIState state;
     private NavMeshAgent agent;
+    private DiveController dive;
     private int waypointIndex;
     private bool jumping;
+    private float timer, nextAttack;
+    private Vector3 lastSeen;
+
+    Vector3 modelLocalPos;
 
     private void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
+        if (!animator) animator = GetComponentInChildren<Animator>();
+        if (animator) modelLocalPos = animator.transform.localPosition;
     }
 
     private void Start()
     {
         agent.autoTraverseOffMeshLink = false;
+        waypointIndex = startIndex;
+
+        dive = player.GetComponent<DiveController>();
+        if (!dive) dive = FindFirstObjectByType<DiveController>();
+
+        Enter(AIState.Patrol);
     }
 
     private void Update()
@@ -70,36 +75,122 @@ public class GuardAI : MonoBehaviour
             if (!jumping) StartCoroutine(Jump());
             return;
         }
-        if (jumping) return;
-        // ------------------------------------------------------------
-        // TODO (one line):
-        // Set state to AIState.Chase if CanSeePlayer() returns true,
-        // otherwise AIState.Patrol. A ternary (the ?: pattern) does
-        // exactly this in one line:
-        //     state = condition ? valueIfTrue : valueIfFalse;
-        //
-        // Write your one line below this comment:
-        // Update(), the one-liner
-        AIState previous = state;
-        state = CanSeePlayer() ? AIState.Chase : AIState.Patrol;
-        if (state != previous)
-            body.sharedMaterial = state == AIState.Chase ? chaseMaterial : patrolMaterial;
+        if (jumping || !agent.isOnNavMesh) return;
 
+        if (animator) animator.SetFloat("Speed", agent.velocity.magnitude);
 
+        bool sees = CanSeePlayer();
+        if (sees) lastSeen = player.position;
 
-        // ------------------------------------------------------------
-
-        if (state == AIState.Chase)
+        switch (state)
         {
-            Chase();
-        }
-        else
-        {
-            Patrol();
+            case AIState.Patrol:
+                Patrol();
+                if (sees) Enter(AIState.Alert);
+                break;
+
+            case AIState.Alert:
+                Face(lastSeen);
+                timer -= Time.deltaTime;
+                if (timer <= 0f) Enter(sees ? AIState.Chase : AIState.Investigate);
+                break;
+
+            case AIState.Investigate:
+                if (sees) { Enter(AIState.Chase); break; }
+                if (!agent.pathPending && agent.remainingDistance <= 0.5f)
+                {
+                    transform.Rotate(0f, 90f * Time.deltaTime, 0f);
+                    timer -= Time.deltaTime;
+                    if (timer <= 0f) Enter(AIState.Patrol);
+                }
+                break;
+
+            case AIState.Chase:
+                agent.SetDestination(lastSeen);
+                timer = sees ? memoryTime : timer - Time.deltaTime;
+                if (InReach()) Enter(AIState.Attack);
+                else if (timer <= 0f) Enter(AIState.Investigate);
+                break;
+
+            case AIState.Attack:
+                Face(player.position);
+                if (Time.time >= nextAttack && !(dive != null && dive.Busy))
+                {
+                    nextAttack = Time.time + attackCooldown;
+                    health.value = Mathf.Max(0f, health.value - attackDamage);
+                    onHealthChanged.Raise();
+                }
+                if (!InReach(0.5f)) Enter(AIState.Chase);
+                break;
         }
     }
+
+    private void Enter(AIState next)
+    {
+        state = next;
+        if (body) body.material.color = colours[(int)next];
+        agent.isStopped = next == AIState.Alert || next == AIState.Attack;
+        agent.speed = next == AIState.Chase ? chaseSpeed : patrolSpeed;
+        timer = next == AIState.Alert ? alertTime : next == AIState.Investigate ? investigateTime : memoryTime;
+        if (next == AIState.Investigate) agent.SetDestination(lastSeen);
+    }
+
+    private void Patrol()
+    {
+        if (waypoints == null || waypoints.Length == 0) return;
+
+        agent.SetDestination(waypoints[waypointIndex].position);
+
+        if (!agent.pathPending && agent.remainingDistance < 0.5f)
+        {
+            int step = reverse ? waypoints.Length - 1 : 1;
+            waypointIndex = (waypointIndex + step) % waypoints.Length;
+        }
+    }
+
+    private bool InReach(float margin = 0f)
+    {
+        float feetY = transform.position.y - agent.baseOffset;
+        return Flat(transform.position, player.position) <= attackRange + margin
+            && Mathf.Abs(player.position.y - feetY) < 1.5f;
+    }
+
+    private void Face(Vector3 point)
+    {
+        Vector3 d = point - transform.position;
+        d.y = 0f;
+        if (d.sqrMagnitude > 0.01f)
+            transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(d), 8f * Time.deltaTime);
+    }
+
+    private static float Flat(Vector3 a, Vector3 b)
+    {
+        a.y = b.y = 0f;
+        return Vector3.Distance(a, b);
+    }
+
+    private bool CanSeePlayer()
+    {
+        if (player == null) return false;
+
+        Vector3 eye = transform.position + Vector3.up * 0.5f;
+        Vector3 toPlayer = (player.position + Vector3.up) - eye;
+        if (toPlayer.magnitude > visionRange) return false;
+
+        float angle = Vector3.Angle(transform.forward, toPlayer);
+        if (angle > fieldOfView / 2f) return false;
+
+        if (Physics.Raycast(eye, toPlayer.normalized, out RaycastHit hit, visionRange))
+        {
+            if (hit.transform != player && !hit.transform.IsChildOf(player)) return false;
+        }
+
+        return true;
+    }
+
     private IEnumerator Jump()
     {
+        if (animator) animator.SetFloat("Speed", 0f);
         jumping = true;
         Vector3 start = transform.position;
         Vector3 end = agent.currentOffMeshLinkData.endPos + Vector3.up * agent.baseOffset;
@@ -116,86 +207,24 @@ public class GuardAI : MonoBehaviour
         jumping = false;
     }
 
-    // This is the same as Lab 9 and doesn't need to change
-    private void Chase()
+    private void OnKilled(bool stealth)
     {
-        agent.SetDestination(player.position);
+        if (body) body.gameObject.SetActive(false);
+        agent.enabled = false;
+        enabled = false;
     }
 
-    // Cycles through waypoints, advancing once close enough to the
-    // current one. You don't need to write anything in this method.
-    private void Patrol()
+    void LateUpdate()
     {
-        if (waypoints == null || waypoints.Length == 0) return;
-
-        Transform target = waypoints[waypointIndex];
-        agent.SetDestination(target.position);
-
-        if (agent.remainingDistance < 0.5f)
-        {
-            waypointIndex = (waypointIndex + 1) % waypoints.Length;
-        }
+        if (animator) animator.transform.localPosition = modelLocalPos;
+        if (body) body.transform.position = transform.position + Vector3.up * 1.6f;
     }
 
-    // The vision cone: three checks, all of which must be true. The
-    // distance check is done for you - the other two are below.
-    private bool CanSeePlayer()
+    private void OnDrawGizmos()
     {
-        if (player == null) return false;
-
-        float distance = Vector3.Distance(transform.position, player.position);
-        if (distance > visionRange) return false;
-
-        Vector3 directionToPlayer = (player.position - transform.position).normalized;
-
-        // ------------------------------------------------------------
-        // TODO (two lines):
-        // Calculate the angle between where this object is facing and
-        // the direction to the player, then check whether that angle is
-        // small enough to be inside the field of view.
-        //
-        // The method you want is:
-        //     float angle = Vector3.Angle(a, b);
-        //
-        // The two vectors to compare are transform.forward and
-        // directionToPlayer (declared just above).
-        //
-        // Then check: if that angle is greater than fieldOfView / 2f,
-        // return false - the player is outside the cone.
-        //
-        // Write your two lines below this comment:
-        float angle = Vector3.Angle(transform.forward, directionToPlayer);
-        if (angle > fieldOfView / 2f) return false;
-
-
-
-
-        // ------------------------------------------------------------
-
-        // ------------------------------------------------------------
-        // TODO (one if-statement):
-        // Cast a ray from this object's position toward the player, out
-        // to visionRange. If it hits something, and that something is
-        // NOT the player, the view is blocked - return false.
-        //
-        // The method you want is:
-        //     Physics.Raycast(origin, direction, out RaycastHit hit, maxDistance)
-        //
-        // After a successful raycast, hit.transform tells you what was
-        // actually hit first - compare it to player.
-        //
-        // Write your check below this comment:
-
-        if (Physics.Raycast(transform.position, directionToPlayer, out RaycastHit hit, visionRange))
-        {
-            if (hit.transform != player && !hit.transform.IsChildOf(player)) return false;
-        }
-
-
-
-
-        // ------------------------------------------------------------
-
-        return true;
+        Gizmos.color = colours[(int)state];
+        Gizmos.DrawWireSphere(transform.position, visionRange);
+        Gizmos.DrawRay(transform.position, Quaternion.Euler(0f, -fieldOfView / 2f, 0f) * transform.forward * visionRange);
+        Gizmos.DrawRay(transform.position, Quaternion.Euler(0f, fieldOfView / 2f, 0f) * transform.forward * visionRange);
     }
 }
