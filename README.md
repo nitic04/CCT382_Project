@@ -9,7 +9,7 @@ A third-person stealth-action prototype built in Unity 6 (URP) for CCT382. Parko
 
 ## Contents
 
-[Features](#features) · [Architecture](#architecture) · [Controls](#controls) · [Run it](#run-it) · [Credits](#credits)
+[Features](#features) · [Architecture](#architecture) · [Controls](#controls) · [How to run it](#how-to-run-it) · [Credits](#credits)
 
 ## Features
 
@@ -82,7 +82,7 @@ A shared health value and event drive the health bar. Reaching the goal room win
 | Dive and chain kills | `F` |
 | Restart | `R` |
 
-## Run it
+## How to run it
 
 Download the [Milestone 3 build](Milestone3Deliverables/Milestone3Build.zip), unzip it and run `CCT382_Milestone3.exe`.
 
