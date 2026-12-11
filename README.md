@@ -3,7 +3,7 @@ Author: Niti Chaudhary
 
 A third-person stealth-action prototype built in Unity 6 (URP) for CCT382. Parkour across a three-room level, drop onto guards from above with an air assassination dive, and avoid or fight guards driven by a five-state AI.
 
-[**Video Showcase**](NitiC_CCT382_Final_Project_Demo.mp4) · [**Windows Build**](Milestone3Deliverables/Milestone3Build.zip)
+[**Video Showcase**](NitiC_CCT382_Final_Project_Demo.mp4) · [**Windows Build**](Milestone3Deliverables/Milestone3Build.zip) · [**Final Report**](NitiC_CCT382_Final_Project_Report.pdf)
 
 ![Dive kill](docs/Hero.gif)
 
