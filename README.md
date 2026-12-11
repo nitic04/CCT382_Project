@@ -47,9 +47,9 @@ Sight is a cone check (distance and angle) plus one raycast from the guard's eye
  
 Run, jump and slide through the level, with dust and footsteps. Falls of more than 2 m trigger a hard landing with camera shake, a heavy thud and a short recovery where movement is slowed.
  
-| Run and Hard Fall | Slide |
+| Run and Jump | Slide and Hard Fall |
 |:---:|:---:|
-| ![Run and Hard Fall](docs/Running_Jumping.gif) | ![Slide](docs/Slide.gif) |
+| ![Run and Jump](docs/Running_Jumping.gif) | ![Slide and Hard Fall](docs/Slide.gif) |
  
 ### Game flow
  
